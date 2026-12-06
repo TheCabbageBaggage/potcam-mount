@@ -1,0 +1,7 @@
+.venv/
+__pycache__/
+*.FCBak
+*.FCStd1
+ref/*.glb
+ref/*.npy
+ref/keyhole_section.png
