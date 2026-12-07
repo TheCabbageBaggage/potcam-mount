@@ -5,3 +5,4 @@ __pycache__/
 ref/*.glb
 ref/*.npy
 ref/keyhole_section.png
+__pycache__/

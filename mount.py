@@ -1,21 +1,29 @@
-"""potcam-mount v1.0 - clamp mount for the Babysense MaxView PRO camera (flower-pot rim, shelf edge, ...).
+"""potcam-mount v2.0 - fully 3D-printed clamp mount for the Babysense MaxView PRO camera.
 
-Parametric FreeCAD (Part workbench) script, all parts printable in PLA without supports.
-Run headless:
-    freecad.cmd -c "import os; os.chdir('<dir>'); __file__='mount.py'; exec(open('mount.py').read())"
+No purchased parts: joint bolts, clamp screw, pad and lock pin are printed. PLA, no supports.
+Parametric FreeCAD (Part workbench) script. Build / check:
+    PCM_MODE=all freecad.cmd run.py
 Set RUN_BUILD = False before exec() to load the definitions only (check.py).
 
-World frame (assembled, both joints at 0 deg): Z up, the pot wall runs along X, -Y = into the pot.
-Pot rim top at z = 0. The camera faces -Y, its USB port and pairing switch point +Y (open side of the rim).
+World frame (assembled, joints at 0 deg): Z up, pot wall along X, -Y = into the pot, rim top z = 0.
+The camera faces -Y; USB-C and the pairing switch point +Y (open side of the rim).
 
-Camera data (ref/camera.md, measured from the vendor 3D model): round base Ø 80.4 mm, rubber feet
-r 25.4-31.1 mm (0.78 mm proud), keyhole in the base: entry Ø 7.7 at r 14.6, slot 4.25 mm wide to r 23.4,
-2.06 mm lip, cavity Ø ~10.6 x 6 mm above it. Built to hang on a screw head - here on a printed pin.
+Camera data (ref/camera.md, from the vendor 3D model): base Ø 80.4, rubber feet r 25.4-31.1 (0.78 proud),
+keyhole: entry Ø 7.7 at r 14.6, slot 4.25 wide to r 23.4, 2.06 lip. The plate hooks into it with a
+printed pin + spring detent.
 
-Chain: clamp --J1-- arm --J2-- stem --2x M3-- plate --keyhole pin + spring detent-- camera.
-J1 and J2 have parallel axes (X): serrated faces (24 teeth = 15 deg steps), M5 bolt + printed knob.
-Both joints tilt in the YZ plane: lean the arm over the pot with J1, level the plate with J2.
-The camera's own motor does pan/tilt for the fine aim.
+Chain: clamp --J1-- arm --J2-- stem --dovetail + lock pin-- plate --keyhole-- camera.
+J1/J2: serrated faces (24 teeth = 15 deg), parallel axes (X). A printed M12 thumb bolt passes the arm and
+threads into the clamp / stem half - no nut. J1 leans the arm over the pot, J2 levels the plate.
+Clamp: printed M16 thumb screw in the outer jaw, snap-on pad.
+
+Printability rules applied (checked in check.py where possible):
+- every part has one flat face on the bed, overhangs <= 45 deg, bridges <= 18 mm
+- teeth always print facing up; threads print vertically except the clamp jaw thread
+  (horizontal, teardrop roof)
+- horizontal holes are teardrops
+- threads: 45 deg flanks (custom 90 deg profile, coarse pitch) -> no overhang beyond 45 deg
+- loaded pins print lying (layers along the load path)
 """
 import math
 import os
@@ -26,58 +34,68 @@ import MeshPart
 
 HERE = os.path.dirname(os.path.abspath(__file__)) if "__file__" in globals() else os.getcwd()
 exec(open(os.path.join(HERE, "logo.py")).read())
+exec(open(os.path.join(HERE, "threads.py")).read())
 
-VERSION = "1.0"
+VERSION = "2.0"
 OUT = os.path.join(HERE, "out")
 LOGO_SVG = os.path.join(HERE, "assets", "acta-lab-lockup-hell.svg")
 V = App.Vector
+S2 = math.sqrt(2)
 
 # ---------------------------------------------------------------- parameters (mm)
 # clamp
-GAP = 34.0                 # jaw opening; rim/wall thickness 3-28 mm with the pad
-DEPTH_J = 30.0             # leg length below the rim
-BAR_T = 7.0
-LEG_IN, LEG_OUT = 6.0, 10.0
-CW = 22.0                  # clamp width along the wall
-SPINDLE_Z = -17.0
-M6_D, M6_NUT_AF, M6_NUT_T = 6.5, 10.2, 5.4
+GAP = 34.0                 # jaw opening
+DEPTH_J = 30.0
+BAR_T = 8.0
+LEG_IN, LEG_OUT = 6.0, 13.0
+CW = 24.0                  # clamp width along the wall (= print height)
+SPINDLE_Z = -16.0
+CL_D, CL_P, CL_LEN = 16.0, 2.5, 36.0
 # joints
-N_TEETH, TOOTH_H = 24, 1.0
-R_TOOTH_IN, R_DISC = 5.5, 13.0
-DISC_T = 6.0
-MESH_GAP = TOOTH_H + 0.1
-M5_D, M5_NUT_AF, M5_NUT_T = 5.5, 8.2, 4.4
-TOWER_H = 17.0             # bar top -> J1 axis
-ARM_L = 80.0               # J1 -> J2
-ARM_W = 20.0
+N_TEETH, TOOTH_H = 24, 1.2
+R_TOOTH_IN, R_DISC = 8.0, 16.0
+DISC_T = 8.0
+MESH_GAP = TOOTH_H + 0.15
+JB_D, JB_P = 12.0, 2.5         # printed joint bolt (coarse pitch: 1 mm thread depth)
+THREAD_CLR = 0.4           # diametral play printed bolt/nut
+TOWER_H = 20.0
+ARM_L = 80.0
+ARM_W = 22.0
+# stem / dovetail
+FL_T = 5.0                 # stem flange under the plate
+LUG_DROP = 4.0             # J2 disc top -> flange bottom
+DT_W0, DT_W1, DT_H = 9.0, 13.0, 2.0       # dovetail, 45 deg flanks; groove ceiling = 13.5 mm bridge
+DT_CLR = 0.25
+DT_Y0, DT_Y1 = -40.0, 8.0                 # tongue y range (open end of the groove at -Y)
+LP_D, LP_HEAD, LP_Y = 4.0, 7.5, -16.0     # lock pin
+LP_FLAT = 1.7                             # half thickness across the print flats
 # plate / camera
-PLATE_R, PLATE_T = 42.0, 4.5
-FLANGE_T = 6.0
-RIM_RI, RIM_W, RIM_H, RIM_ARC = 37.0, 2.5, 3.5, 85.0   # rim arc +-85 deg around the camera front
+PLATE_R, PLATE_T = 42.0, 6.5
+RIM_RI, RIM_W, RIM_H, RIM_ARC = 37.0, 2.5, 3.5, 85.0
 CAM_R = 40.2
 FOOT_H = 0.78
 LIP_T = 2.06
-KEY_ENTRY_R, KEY_LOCK_R = 14.6, 21.3                    # keyhole entry / locked pin position (camera r)
+KEY_ENTRY_R, KEY_LOCK_R = 14.6, 21.3
 PIN_SHANK, PIN_HEAD, PIN_CLEAR = 3.8, 7.2, 0.25
 NUB_D, NUB_ENGAGE, NUB_RAMP = 5.0, 2.0, 60.0
 TONGUE_W, TONGUE_T, TONGUE_L, TONGUE_SLOT = 6.0, 2.2, 30.0, 0.6
-M3_PILOT, M3_CLEAR, M3_HEAD = 2.5, 3.4, 6.4
 # branding
 LOGO_ENGRAVE = True
-ARM_LOGO_L, LOGO_DEPTH = 48.0, 0.6
+ARM_LOGO_L, LOGO_DEPTH = 42.0, 0.6     # on the arm face that prints on top
 
 # ---------------------------------------------------------------- derived
-X_T = 6.0                          # tower / stem disc x 0..6, teeth on their +X face
-X_A0, X_A1 = X_T + MESH_GAP, X_T + MESH_GAP + DISC_T   # arm x 7.1 .. 13.1
+X_C0, X_C1 = 0.0, DISC_T                                   # clamp + stem joint halves, teeth on +X
+X_A0, X_A1 = X_C1 + MESH_GAP, X_C1 + MESH_GAP + DISC_T     # arm, teeth on -X (both joints)
 Z_J1 = BAR_T + TOWER_H
 Z_J2 = Z_J1 + ARM_L
-Z_PB = Z_J2 + R_DISC + 1.0 + FLANGE_T
+Z_FB = Z_J2 + R_DISC + LUG_DROP                            # flange bottom
+Z_PB = Z_FB + FL_T                                         # plate bottom
 Z_PT = Z_PB + PLATE_T
-XC, YC = X_A1 / 2, 0.0             # camera centre straight above J2 (no lever on the joint)
-Z_US = Z_PT + FOOT_H               # camera underside
+XC, YC = X_A1 / 2, 0.0
+DT_X = DT_W1 / 2 + DT_CLR                                  # dovetail centre (stem prints from x = 0)
+Z_US = Z_PT + FOOT_H
 PIN_Y = YC + KEY_LOCK_R
 NUB_Y = YC + KEY_ENTRY_R
-SCREWS = [(XC - 6.0, YC - 8.0), (XC + 8.0, YC - 8.0), (XC + 8.0, YC + 4.0)]
 
 
 def box(x0, x1, y0, y1, z0, z1):
@@ -88,31 +106,35 @@ def cyl(r, p, d, h):
     return Part.makeCylinder(r, h, p, d)
 
 
-def hex_prism(af, p, d, h):
-    r = af / math.sqrt(3)
-    n = V(d).normalize()
-    a = n.cross(V(0, 0, 1)) if abs(n.z) < 0.9 else V(1, 0, 0)
-    a.normalize()
-    b = n.cross(a)
-    pts = [p + a * (r * math.cos(math.radians(60 * k))) + b * (r * math.sin(math.radians(60 * k))) for k in range(6)]
-    return Part.Face(Part.makePolygon(pts + [pts[0]])).extrude(n * h)
-
-
 def fuse_all(shapes):
     s = shapes[0]
     for o in shapes[1:]:
         s = s.fuse(o)
-    return s.removeSplitter()
+    return s
+
+
+def prism(pts, d):
+    return Part.Face(Part.makePolygon(pts + [pts[0]])).extrude(d)
 
 
 def yz_prism(pts_yz, x0, x1):
-    pts = [V(x0, y, z) for y, z in pts_yz]
-    return Part.Face(Part.makePolygon(pts + [pts[0]])).extrude(V(x1 - x0, 0, 0))
+    return prism([V(x0, y, z) for y, z in pts_yz], V(x1 - x0, 0, 0))
+
+
+def xz_prism(pts_xz, y0, y1):
+    return prism([V(x, y0, z) for x, z in pts_xz], V(0, y1 - y0, 0))
+
+
+def teardrop_roof(c, axis, up, r, length):
+    """45 deg roof for a horizontal hole: c = start centre, axis = hole direction, up = print-up."""
+    side = axis.cross(up)
+    side.normalize()
+    pts = [c + side * (r / S2) + up * (r / S2), c + up * (r * S2), c - side * (r / S2) + up * (r / S2), c]
+    return prism(pts, axis * length)
 
 
 # ---------------------------------------------------------------- serrated joint faces (axis X)
 def teeth(x_base, z_axis, facing=+1, half_pitch=False):
-    """24 radial V-teeth on the plane x = x_base, rising towards +X (facing=+1) or -X (facing=-1)."""
     p = 2 * math.pi / N_TEETH
     sol = []
     for k in range(N_TEETH):
@@ -126,14 +148,18 @@ def teeth(x_base, z_axis, facing=+1, half_pitch=False):
                    V(x_base + TOOTH_H * facing, c[0], z_axis + c[1])]
             ws.append(Part.makePolygon(pts + [pts[0]]))
         sol.append(Part.makeLoft(ws, True, True))
-    return fuse_all(sol)
+    return fuse_all(sol).removeSplitter()
 
 
 def joint_disc(x0, x1, z):
     return cyl(R_DISC, V(x0, 0, z), V(1, 0, 0), x1 - x0)
 
 
-# ---------------------------------------------------------------- clamp
+def tap_x(d, p, x0, length, z):
+    return oriented(thread_tap(d, p, length, 0.0, THREAD_CLR), V(x0, 0, z), V(1, 0, 0))
+
+
+# ---------------------------------------------------------------- clamp (prints on its x = 0 face)
 def clamp():
     y_in0, y_in1 = -GAP / 2 - LEG_IN, -GAP / 2
     y_out0, y_out1 = GAP / 2, GAP / 2 + LEG_OUT
@@ -141,71 +167,113 @@ def clamp():
         box(0, CW, y_in0, y_out1, 0, BAR_T),
         box(0, CW, y_in0, y_in1, -DEPTH_J, 0.01),
         box(0, CW, y_out0, y_out1, -DEPTH_J, 0.01),
-        yz_prism([(-15, BAR_T - 0.01), (15, BAR_T - 0.01), (8, Z_J1), (-8, Z_J1)], 0, X_T),   # tower web
-        joint_disc(0, X_T, Z_J1),
-    ])
-    s = s.fuse(teeth(X_T, Z_J1, +1))
-    for z in (-6.0, -13.0, -20.0, -27.0):      # grip ribs on the inner leg
+        yz_prism([(-18, BAR_T - 0.01), (18, BAR_T - 0.01), (10, Z_J1), (-10, Z_J1)], X_C0, X_C1),
+        joint_disc(X_C0, X_C1, Z_J1),
+    ]).removeSplitter()
+    s = s.fuse(teeth(X_C1, Z_J1, +1))
+    for z in (-6.0, -13.0, -20.0, -27.0):
         s = s.fuse(yz_prism([(y_in1 - 0.01, z - 1.2), (y_in1 + 0.8, z), (y_in1 - 0.01, z + 1.2)], 0, CW))
-    s = s.cut(cyl(M5_D / 2, V(-1, 0, Z_J1), V(1, 0, 0), X_T + 3))
-    s = s.cut(hex_prism(M5_NUT_AF, V(-1, 0, Z_J1), V(1, 0, 0), M5_NUT_T + 1))
-    # spindle M6 through the outer leg; nut slot open to the x = 0 face
-    s = s.cut(cyl(M6_D / 2, V(CW / 2, y_out0 - 1, SPINDLE_Z), V(0, 1, 0), LEG_OUT + 2))
-    yn = (y_out0 + y_out1) / 2 - M6_NUT_T / 2
-    s = s.cut(hex_prism(M6_NUT_AF, V(CW / 2, yn, SPINDLE_Z), V(0, 1, 0), M6_NUT_T))
-    s = s.cut(box(-1, CW / 2, yn, yn + M6_NUT_T, SPINDLE_Z - M6_NUT_AF / 2, SPINDLE_Z + M6_NUT_AF / 2))
+    s = s.cut(tap_x(JB_D, JB_P, X_C0, X_C1 - X_C0 + TOOTH_H, Z_J1))          # vertical in print
+    # M16 jaw thread, horizontal in print -> teardrop roof towards +X (print up)
+    c = V(CW / 2, y_out1, SPINDLE_Z)
+    s = s.cut(oriented(thread_tap(CL_D, CL_P, LEG_OUT, 0.0, THREAD_CLR), c, V(0, -1, 0)))
+    s = s.cut(teardrop_roof(V(CW / 2, y_out0 - 0.5, SPINDLE_Z), V(0, 1, 0), V(1, 0, 0), CL_D / 2 + 0.2, LEG_OUT + 1))
+    return s.removeSplitter()
+
+
+def mushroom(z0, r_neck, r_head, h_cyl, chamfer):
+    """Snap head on a +Z axis: 45 deg cone from the neck, cylinder, chamfered top (all <= 45 deg)."""
+    cone_h = r_head - r_neck
+    s = Part.makeCone(r_neck, r_head, cone_h, V(0, 0, z0))
+    s = s.fuse(cyl(r_head, V(0, 0, z0 + cone_h - 0.01), V(0, 0, 1), h_cyl + 0.01))
+    s = s.fuse(Part.makeCone(r_head, r_head - chamfer, chamfer, V(0, 0, z0 + cone_h + h_cyl - 0.01)))
+    return s
+
+
+def lobed_knob(r, h, lobes=6, lobe_r=4.0):
+    s = cyl(r - lobe_r, V(0, 0, 0), V(0, 0, 1), h)
+    for k in range(lobes):
+        a = 2 * math.pi * k / lobes
+        s = s.fuse(cyl(lobe_r, V((r - lobe_r) * math.cos(a), (r - lobe_r) * math.sin(a), 0), V(0, 0, 1), h))
+    return s.removeSplitter()
+
+
+def clamp_screw():
+    """Printed M16 thumb screw, prints head down; flat T-head at the tip slides into the pad."""
+    head_h = 9.0
+    s = lobed_knob(16.0, head_h)
+    s = s.fuse(thread_rod(CL_D, CL_P, CL_LEN, head_h - 0.01, chamfer_bottom=False))
+    tip = head_h + CL_LEN
+    s = s.fuse(cyl(3.0, V(0, 0, tip - 0.5), V(0, 0, 1), 3.8))
+    s = s.fuse(mushroom(tip + 3.2, 3.0, 4.5, 1.4, 0.4))
     return s.removeSplitter()
 
 
 def pad():
-    """Pressure pad on the M6 tip (screw it on: 6.35 bore taps itself into PLA)."""
-    s = cyl(9.0, V(0, 0, 0), V(0, 0, 1), 5.0)
-    for x in (-4.5, 0, 4.5):
-        s = s.cut(box(x - 0.6, x + 0.6, -10, 10, -0.01, 0.6))
-    return s.cut(cyl(M6_D / 2 - 0.15, V(0, 0, 1.0), V(0, 0, 1), 4.1)).removeSplitter()
+    """Swivel pad, prints grip face down. The screw's T-head slides in sideways (no snap strain);
+    a 0.1 mm pinch at the slot mouth keeps it from falling off."""
+    s = cyl(10.0, V(0, 0, 0), V(0, 0, 1), 4.0).fuse(cyl(8.0, V(0, 0, 3.99), V(0, 0, 1), 7.0)).removeSplitter()
+    head = cyl(4.8, V(0, 0, 4.6), V(0, 0, 1), 3.4).fuse(box(0, 11, -4.8, 4.8, 4.6, 8.0))
+    neck = cyl(3.15, V(0, 0, 7.99), V(0, 0, 1), 3.1).fuse(box(0, 11, -3.15, 3.15, 7.99, 11.1))
+    s = s.cut(head).cut(neck)
+    for y0, y1 in ((2.9, 3.2), (-3.2, -2.9)):   # pinch bumps at the mouth (neck Ø 6.0 vs 5.8 gap)
+        s = s.fuse(box(6.5, 8.0, y0, y1, 7.99, 11.0))
+    for x in (-5.0, 0.0, 5.0):
+        s = s.cut(box(x - 0.6, x + 0.6, -11, 11, -0.01, 0.6))
+    return s.removeSplitter()
 
 
-def knob(head_af, bolt_d, r=14.0, h=10.0, pocket=4.0):
-    """Six-lobe knob; hex bolt head pressed into the top pocket."""
-    s = cyl(r - 4.0, V(0, 0, 0), V(0, 0, 1), h)
-    for k in range(6):
-        a = math.radians(60 * k)
-        s = s.fuse(cyl(4.0, V((r - 4.0) * math.cos(a), (r - 4.0) * math.sin(a), 0), V(0, 0, 1), h))
-    s = s.removeSplitter().cut(cyl(bolt_d / 2, V(0, 0, -1), V(0, 0, 1), h + 2))
-    return s.cut(hex_prism(head_af, V(0, 0, h - pocket), V(0, 0, 1), pocket + 1)).removeSplitter()
+# ---------------------------------------------------------------- joint bolt (printed M12)
+def joint_bolt():
+    head_h = 10.0
+    s = cyl(9.0, V(0, 0, 0), V(0, 0, 1), head_h)
+    s = s.fuse(box(-13.0, 13.0, -4.0, 4.0, 0, head_h))
+    s = s.fuse(cyl(4.0, V(-13.0, 0, 0), V(0, 0, 1), head_h)).fuse(cyl(4.0, V(13.0, 0, 0), V(0, 0, 1), head_h))
+    plain = DISC_T + MESH_GAP - 0.5
+    s = s.fuse(cyl(JB_D / 2 - 0.6, V(0, 0, head_h - 0.01), V(0, 0, 1), plain + 0.02))
+    s = s.fuse(thread_rod(JB_D, JB_P, DISC_T + 0.5, head_h + plain, chamfer_bottom=False))
+    return s.removeSplitter()
 
 
-# ---------------------------------------------------------------- arm
+# ---------------------------------------------------------------- arm (prints on its logo face)
 def arm():
     s = fuse_all([joint_disc(X_A0, X_A1, Z_J1), box(X_A0, X_A1, -ARM_W / 2, ARM_W / 2, Z_J1, Z_J2),
-                  joint_disc(X_A0, X_A1, Z_J2)])
+                  joint_disc(X_A0, X_A1, Z_J2)]).removeSplitter()
     s = s.fuse(teeth(X_A0, Z_J1, -1, half_pitch=True)).fuse(teeth(X_A0, Z_J2, -1, half_pitch=True))
     for z in (Z_J1, Z_J2):
-        s = s.cut(cyl(M5_D / 2, V(X_A0 - 2, 0, z), V(1, 0, 0), DISC_T + 4))
-    if LOGO_ENGRAVE:   # outer face x = X_A1, reading bottom -> top
+        s = s.cut(cyl(JB_D / 2 + 0.3, V(X_A0 - 2, 0, z), V(1, 0, 0), DISC_T + 4))
+    if LOGO_ENGRAVE:   # tooth-side face (prints on top -> engraving floors face up, no bridges), read from -X
         zc = (Z_J1 + Z_J2) / 2
-        for t in place(lockup_tools(LOGO_SVG, ARM_LOGO_L, LOGO_DEPTH), V(X_A1, 0, zc), V(0, 0, 1), V(0, -1, 0)):
+        for t in place(lockup_tools(LOGO_SVG, ARM_LOGO_L, LOGO_DEPTH), V(X_A0, 0, zc), V(0, 0, 1), V(0, 1, 0)):
             s = s.cut(t)
     return s.removeSplitter()
 
 
-# ---------------------------------------------------------------- stem (J2 disc + column + flange)
+# ---------------------------------------------------------------- stem (prints on its x = 0 face)
+def dovetail(clr=0.0, y0=DT_Y0, y1=DT_Y1, z0=None):
+    z0 = Z_PB if z0 is None else z0
+    w0, w1 = DT_W0 + 2 * clr, DT_W1 + 2 * clr
+    return xz_prism([(DT_X - w0 / 2, z0 - 0.01), (DT_X + w0 / 2, z0 - 0.01),
+                     (DT_X + w1 / 2, z0 + DT_H + clr), (DT_X - w1 / 2, z0 + DT_H + clr)], y0, y1)
+
+
 def stem():
-    col = box(0, X_T, -10.0, 9.0, Z_J2, Z_PB)
-    flange = box(0, XC + 12.0, YC - 13.0, YC + 9.5, Z_PB - FLANGE_T, Z_PB)
-    s = fuse_all([joint_disc(0, X_T, Z_J2), col, flange])
-    s = s.fuse(teeth(X_T, Z_J2, +1))
-    s = s.cut(cyl(M5_D / 2, V(-1, 0, Z_J2), V(1, 0, 0), X_T + 3))
-    s = s.cut(hex_prism(M5_NUT_AF, V(-1, 0, Z_J2), V(1, 0, 0), M5_NUT_T + 1))
-    for x, y in SCREWS:
-        s = s.cut(cyl(M3_PILOT / 2, V(x, y, Z_PB - FLANGE_T + 1.2), V(0, 0, 1), FLANGE_T))
-    return s   # removeSplitter() breaks this solid (OCCT) - leave the coplanar faces split
+    fx1 = DT_X + DT_W1 / 2 + 2.0
+    web = yz_prism([(-14, Z_J2), (14, Z_J2), (14, Z_FB + 0.01), (-14, Z_FB + 0.01)], X_C0, X_C1)
+    flange = box(0, fx1, DT_Y0, DT_Y1, Z_FB, Z_PB)
+    s = fuse_all([joint_disc(X_C0, X_C1, Z_J2), web, flange]).removeSplitter()
+    s = s.fuse(dovetail())
+    s = s.fuse(teeth(X_C1, Z_J2, +1))
+    s = s.cut(tap_x(JB_D, JB_P, X_C0, X_C1 - X_C0 + TOOTH_H, Z_J2))
+    # lock pin hole (Z axis, horizontal in print -> teardrop towards +X)
+    lp = cyl(LP_D / 2 + 0.15, V(DT_X, LP_Y, Z_FB + 1.0), V(0, 0, 1), FL_T + DT_H + 2)
+    lp = lp.fuse(teardrop_roof(V(DT_X, LP_Y, Z_FB + 1.0), V(0, 0, 1), V(1, 0, 0), LP_D / 2 + 0.15, FL_T + DT_H + 2))
+    return s.cut(lp)
 
 
-# ---------------------------------------------------------------- camera plate
+# ---------------------------------------------------------------- camera plate (prints on its bottom face)
 def plate():
     s = cyl(PLATE_R, V(XC, YC, Z_PB), V(0, 0, 1), PLATE_T)
-    # rim around the camera front, open at the back (USB-C plug + pairing switch)
     ring = cyl(RIM_RI + RIM_W, V(XC, YC, Z_PT - 0.01), V(0, 0, 1), RIM_H).cut(
         cyl(RIM_RI, V(XC, YC, Z_PT - 1), V(0, 0, 1), RIM_H + 2))
     ring = ring.common(Part.makeCone(RIM_RI + RIM_W + RIM_H, RIM_RI, RIM_H + RIM_W, V(XC, YC, Z_PT - 0.01)))
@@ -214,30 +282,36 @@ def plate():
                                         V(XC, YC - 150, 0), V(XC + 80 * math.sin(a), YC - 80 * math.cos(a), 0),
                                         V(XC, YC, 0)])).extrude(V(0, 0, 400))
     s = s.fuse(ring.common(wedge))
-    # keyhole pin: shank through the lip, 45 deg cone, short cap
     z_head = Z_US + LIP_T + PIN_CLEAR
-    cone_h = (PIN_HEAD - PIN_SHANK) / 2
     pin = cyl(PIN_SHANK / 2, V(XC, PIN_Y, Z_PT - 0.01), V(0, 0, 1), z_head - Z_PT + 0.01)
-    pin = pin.fuse(Part.makeCone(PIN_SHANK / 2, PIN_HEAD / 2, cone_h, V(XC, PIN_Y, z_head)))
-    s = s.fuse(pin.fuse(cyl(PIN_HEAD / 2, V(XC, PIN_Y, z_head + cone_h - 0.01), V(0, 0, 1), 0.6)))
-    # spring detent: tongue along -X from the nub, nub snaps into the keyhole entry when locked
+    s = s.fuse(pin.fuse(oriented(mushroom(0, PIN_SHANK / 2, PIN_HEAD / 2, 0.6, 0.3), V(XC, PIN_Y, z_head), V(0, 0, 1))))
+    # dovetail groove from below, open at -Y, stop at DT_Y1 + 0.5
+    s = s.cut(dovetail(DT_CLR, -PLATE_R - 5, DT_Y1 + 0.5, Z_PB))
+    # lock pin: through hole + counterbore flush with the camera face
+    s = s.cut(cyl(LP_D / 2 + 0.15, V(DT_X, LP_Y, Z_PB - 1), V(0, 0, 1), PLATE_T + 2))
+    s = s.cut(cyl(LP_HEAD / 2 + 0.2, V(DT_X, LP_Y, Z_PT - 1.6), V(0, 0, 1), 2.0))
+    # spring detent: tongue on the bed (bottom of the plate), nub up through the slot
     x_end, x_root = XC + NUB_D / 2 + 1.0, XC + NUB_D / 2 + 1.0 - TONGUE_L
     y0, y1 = NUB_Y - TONGUE_W / 2, NUB_Y + TONGUE_W / 2
     s = s.cut(box(x_root, x_end + TONGUE_SLOT, y0 - TONGUE_SLOT, y1 + TONGUE_SLOT, Z_PB - 1, Z_PT + 1))
     s = s.fuse(box(x_root - 0.5, x_end, y0, y1, Z_PB, Z_PB + TONGUE_T))
     nub_top = Z_US + NUB_ENGAGE
     nub = cyl(NUB_D / 2, V(XC, NUB_Y, Z_PB + TONGUE_T - 0.01), V(0, 0, 1), nub_top - Z_PB - TONGUE_T + 0.01)
-    # release ramp on the -Y side (camera pushed back rides the nub down), entry chamfer on +Y
     t = math.tan(math.radians(NUB_RAMP))
     ya, yb = NUB_Y - NUB_D / 2, NUB_Y + NUB_D / 2
     nub = nub.cut(yz_prism([(ya - 3, Z_US - 3 * t), (ya + NUB_ENGAGE / t, nub_top), (ya - 3, nub_top + 3)], XC - 5, XC + 5))
     nub = nub.cut(yz_prism([(yb + 1, nub_top - 1.8), (yb - 1.0, nub_top + 0.01), (yb + 1, nub_top + 2)], XC - 5, XC + 5))
-    s = s.fuse(nub)
-    for x, y in SCREWS:   # countersunk M3 into the stem flange
-        s = s.cut(cyl(M3_CLEAR / 2, V(x, y, Z_PB - 1), V(0, 0, 1), PLATE_T + 2))
-        s = s.cut(Part.makeCone(M3_CLEAR / 2, M3_HEAD / 2, (M3_HEAD - M3_CLEAR) / 2,
-                                V(x, y, Z_PT - (M3_HEAD - M3_CLEAR) / 2 + 0.001)))
-    return s.removeSplitter()
+    return s.fuse(nub).removeSplitter()
+
+
+def lock_pin():
+    """Prints lying on a flat (layers along the pin -> strong in shear). Two flats at +-LP_FLAT in X on
+    shaft and head; the round holes take it. Length: plate + dovetail + 2 mm into the flange."""
+    L = (Z_PT - 1.6) - (Z_FB + 2.0)
+    s = cyl(LP_HEAD / 2, V(0, 0, 0), V(0, 0, 1), 1.6)
+    s = s.fuse(cyl(LP_D / 2, V(0, 0, 1.59), V(0, 0, 1), L))
+    s = s.fuse(Part.makeCone(LP_D / 2, LP_D / 2 - 0.5, 0.5, V(0, 0, 1.6 + L - 0.01)))
+    return s.common(box(-LP_FLAT, LP_FLAT, -10, 10, -1, 30)).removeSplitter()
 
 
 # ---------------------------------------------------------------- kinematics / proxies
@@ -248,14 +322,12 @@ def rot_x(shape, a, z_axis):
 
 
 def pose(parts, a1, a2):
-    """a1: J1 angle (arm vs clamp), a2: J2 angle (stem vs arm); positive tilts towards +Y."""
     arm_s = rot_x(parts["arm"], a1, Z_J1)
     up = {k: rot_x(rot_x(parts[k], a2, Z_J2), a1, Z_J1) for k in ("stem", "plate", "camera")}
     return parts["clamp"], arm_s, up["stem"], up["plate"], up["camera"]
 
 
 def camera_proxy(slide=0.0):
-    """Camera body (no keyhole), slide = offset towards +Y while hooking on."""
     x, y, z = XC, YC + slide, Z_PT
     s = cyl(31.1, V(x, y, z), V(0, 0, 1), FOOT_H + 0.5)
     s = s.fuse(Part.makeCone(31.1, 36.4, 3.5, V(x, y, z + FOOT_H + 0.5)))
@@ -264,40 +336,83 @@ def camera_proxy(slide=0.0):
     return s.removeSplitter()
 
 
+def placed_bolt(bolt, z_axis):
+    b = bolt.copy()
+    b.rotate(V(0, 0, 0), V(0, 1, 0), -90)            # +Z -> -X
+    b.translate(V(X_A1 + 10.0, 0, z_axis))
+    return b
+
+
+def placed_pin(pin):
+    p = pin.copy()
+    p.rotate(V(0, 0, 0), V(1, 0, 0), 180)
+    p.translate(V(DT_X, LP_Y, Z_PT))
+    return p
+
+
+def placed_screw(screw, turned_in):
+    """Clamp screw from outside (+Y) into the jaw; turned_in = mm the head is from the jaw face."""
+    s = screw.copy()
+    s.rotate(V(0, 0, 0), V(1, 0, 0), 90)            # +Z -> -Y
+    s.translate(V(CW / 2, GAP / 2 + LEG_OUT + turned_in + 9.0, SPINDLE_Z))
+    return s
+
+
 # ---------------------------------------------------------------- export
-def export(shape, name, rot=None):
+PRINT_ROT = {
+    "clamp": (V(0, 1, 0), -90),      # x = 0 face down (print up = +X)
+    "arm": (V(0, 1, 0), 90),         # logo face down (print up = -X)
+    "stem": (V(0, 1, 0), -90),       # x = 0 face down (print up = +X)
+    "plate": None,                   # bottom down
+    "joint_bolt": None, "clamp_screw": None, "pad": None,
+    "lock_pin": (V(0, 1, 0), -90),   # lying on its -X flat
+}
+QTY = {"clamp": 1, "arm": 1, "stem": 1, "plate": 1, "joint_bolt": 2, "clamp_screw": 1, "pad": 1, "lock_pin": 1}
+
+
+def print_oriented(name, shape):
     sh = shape.copy()
+    rot = PRINT_ROT[name]
     if rot is not None:
         sh.rotate(V(0, 0, 0), rot[0], rot[1])
-    bb = sh.BoundBox
+    bb = sh.optimalBoundingBox(True, False)   # BoundBox uses B-spline poles and floats threaded parts
     sh.translate(V(-bb.Center.x, -bb.Center.y, -bb.ZMin))
+    return sh
+
+
+def export(name, shape):
+    sh = print_oriented(name, shape)
+    bb = sh.optimalBoundingBox(True, False)
     mesh = MeshPart.meshFromShape(Shape=sh, LinearDeflection=0.02, AngularDeflection=0.15, Relative=False)
     mesh.write(os.path.join(OUT, name + ".stl"))
-    print(f"{name:10s} {bb.XLength:6.1f} x {bb.YLength:5.1f} x {bb.ZLength:5.1f} mm  vol {shape.Volume / 1000:5.1f} cm3  valid={shape.isValid()}")
+    print(f"{name:12s} x{QTY[name]} {bb.XLength:6.1f} x {bb.YLength:5.1f} x {bb.ZLength:5.1f} mm  "
+          f"vol {shape.Volume / 1000:5.1f} cm3  valid={shape.isValid()}")
 
 
 def make_parts():
-    return {"clamp": clamp(), "arm": arm(), "stem": stem(), "plate": plate(), "pad": pad(),
-            "knob_m5": knob(M5_NUT_AF, M5_D), "knob_m6": knob(M6_NUT_AF, M6_D, r=16.0, h=11.0, pocket=4.5)}
+    return {"clamp": clamp(), "arm": arm(), "stem": stem(), "plate": plate(), "joint_bolt": joint_bolt(),
+            "clamp_screw": clamp_screw(), "pad": pad(), "lock_pin": lock_pin()}
 
 
-def build():
+def build(parts=None):
     os.makedirs(OUT, exist_ok=True)
-    p = make_parts()
-    export(p["clamp"], "clamp", (V(0, 1, 0), -90))     # x = 0 face on the bed, teeth up
-    export(p["arm"], "arm", (V(0, 1, 0), 90))          # logo face on the bed, both tooth faces up
-    export(p["stem"], "stem", (V(0, 1, 0), -90))       # x = 0 face on the bed, teeth up
-    export(p["plate"], "plate")                        # underside on the bed
-    for n in ("pad", "knob_m5", "knob_m6"):
-        export(p[n], n)
+    for f in os.listdir(OUT):
+        if f.endswith(".stl"):
+            os.remove(os.path.join(OUT, f))
+    p = parts or make_parts()
+    for n, sh in p.items():
+        export(n, sh)
     doc = App.newDocument("potcam_mount")
     for n in ("clamp", "arm", "stem", "plate"):
         doc.addObject("Part::Feature", n).Shape = p[n]
-    cam = doc.addObject("Part::Feature", "camera_proxy")
-    cam.Shape = camera_proxy()
+    doc.addObject("Part::Feature", "bolt_j1").Shape = placed_bolt(p["joint_bolt"], Z_J1)
+    doc.addObject("Part::Feature", "bolt_j2").Shape = placed_bolt(p["joint_bolt"], Z_J2)
+    doc.addObject("Part::Feature", "lock_pin").Shape = placed_pin(p["lock_pin"])
+    doc.addObject("Part::Feature", "clamp_screw").Shape = placed_screw(p["clamp_screw"], 8.0)
+    doc.addObject("Part::Feature", "camera_proxy").Shape = camera_proxy()
     doc.recompute()
     doc.saveAs(os.path.join(OUT, "potcam_mount.FCStd"))
-    Part.export([doc.getObject(n) for n in ("clamp", "arm", "stem", "plate")], os.path.join(OUT, "potcam_mount.step"))
+    Part.export([o for o in doc.Objects if o.Name != "camera_proxy"], os.path.join(OUT, "potcam_mount.step"))
     print(f"v{VERSION}  J1 z {Z_J1}  J2 z {Z_J2}  plate top z {Z_PT}  camera centre ({XC:.2f}, {YC:.1f})")
 
 
